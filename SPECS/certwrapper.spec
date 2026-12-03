@@ -16,6 +16,8 @@ License: BSD-2-Clause-Patent
 
 URL: https://github.com/rhboot/certwrapper
 Source0: certwrapper-20240117.tar.gz
+# Public sb-test certificate (DER), trusted for grub, xen and the kernel
+Source1: sb-test.cer
 Patch0: set-sbat-data.patch
 Patch1: revocations.patch
 Patch2: set-nx_compat.patch
@@ -25,7 +27,6 @@ BuildRequires: nss-tools
 BuildRequires: efitools
 BuildRequires: gnu-efi-devel
 BuildRequires: openssl
-BuildRequires: xssign-macros
 
 %description
 This package contains certificates for Secure Boot, packaged in an EFI
@@ -35,13 +36,8 @@ binary. The certificates are used by Shim.
 %autosetup -p1
 
 %build
-> db.esl
-for cert in GRUB_SIGN_KEY_XS9 XEN_SIGN_KEY_XS9 LINUX_SIGN_KEY_XS9; do
-    %fetchcert -c "$cert" -o "${cert}.cer"
-    openssl x509 -inform der -in "${cert}.cer" -outform pem -out "${cert}.crt"
-    cert-to-efi-sig-list "${cert}.crt" "${cert}.esl"
-    cat "${cert}.esl" >> db.esl
-done
+openssl x509 -inform der -in %{SOURCE1} -outform pem -out sb-test.crt
+cert-to-efi-sig-list sb-test.crt db.esl
 
 sed -i -e 's/@@VERSION@@/%{version}/g' -e 's/@@RELEASE@@/%{release}/g' data/sbat.csv
 
@@ -54,19 +50,21 @@ fi
 
 make CFLAGS="-I/usr/include/efi"
 
-%sign -c SHIM_EMBEDDED_SIGN_KEY_XS9 -i certwrapper.efi -o certwrapper-signed.efi
-%sign -c SHIM_EMBEDDED_SIGN_KEY_XS9 -i revocations.efi -o revocations-signed.efi
-
+# The EFI binaries are left unsigned: signing is done separately.
 
 %install
 mkdir -p %{buildroot}/boot/efi/EFI/xenserver
-install -m 755 certwrapper-signed.efi %{buildroot}/boot/efi/EFI/xenserver/shim_certificate_0.efi
-install -m 755 revocations-signed.efi %{buildroot}/boot/efi/EFI/xenserver/revocations.efi
+install -m 755 certwrapper.efi %{buildroot}/boot/efi/EFI/xenserver/shim_certificate_0.efi
+install -m 755 revocations.efi %{buildroot}/boot/efi/EFI/xenserver/revocations.efi
 
 %files
 /boot/efi/EFI/xenserver/*
 
 %changelog
+* Thu Dec 03 2026 Corentin Oparowski <corentin.oparowski@vates.tech> - 20240117-8
+- Trust the sb-test certificate (db) instead of the XS9 certificates
+- Build unsigned EFI binaries: signing is done separately
+
 * Wed Oct 08 2025 Ross Lagerwall <ross.lagerwall@citrix.com> - 20240117-7
 - CP-47917: Re-sign with new key
 
